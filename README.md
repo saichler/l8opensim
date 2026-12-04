@@ -5,6 +5,8 @@
 
 A powerful, scalable network and infrastructure simulator that provides realistic SNMP v2c/v3, SSH, and HTTPS REST API interfaces for testing network management applications, monitoring systems, and automation tools. OpenSim can simulate thousands of network devices, GPU servers, storage systems, and Linux servers with dedicated IP addresses using TUN interfaces and Linux network namespaces.
 
+OpenSim also includes [llmsim](#llm-simulator-llmsim), a standalone LLM API simulator for load testing AI agents without GPUs or a real model.
+
 ## Features
 
 - **Multi-Protocol Support**: SNMP v2c/v3 (MD5/SHA1 auth, DES/AES128 privacy), SSH with VT100 terminal emulation, and HTTPS REST API simulation
@@ -24,9 +26,12 @@ A powerful, scalable network and infrastructure simulator that provides realisti
 - **Linux Server Simulation**: Comprehensive Ubuntu server with 36+ SSH commands
 - **CDP & LLDP Support**: Cisco Discovery Protocol and LLDP for network topology discovery
 - **World Cities**: Device sysLocation populated from 98 world cities datasets for realistic geographic distribution
+- **LLM Simulation**: Standalone OpenAI- and Anthropic-compatible server with 700 recorded conversations, tool calls, rate limits and fault injection ([llmsim](#llm-simulator-llmsim))
 - **Layer 8 Integration**: Optional L8 vnet overlay with HTTPS web proxy for distributed deployment
 
 ## Quick Start
+
+These steps are for the device simulator. To simulate an LLM API instead, see [Run llmsim](#run-llmsim).
 
 ### Prerequisites
 
@@ -363,6 +368,85 @@ Each GPU server simulates per-GPU metrics with correlated sine-wave patterns:
 
 Metrics are exposed via NVIDIA DCGM SNMP OIDs and cycle through 100 pre-generated data points for realistic time-series behavior.
 
+## LLM Simulator (llmsim)
+
+`llmsim` is a standalone server that simulates LLM APIs, so you can load test AI agents and LLM clients without GPUs or a real model. It replies with conversations recorded from a real model and changes the values in them (names, numbers, sites, CSV rows) for each conversation. It does no inference: replies are realistic in shape, size and tool usage, but they are not real answers to your exact question.
+
+It runs separately from the device simulator and needs no root access, TUN interfaces or network namespaces.
+
+### Capabilities
+
+- **OpenAI and Anthropic APIs**: Chat Completions and Messages, both with tool calls (non-streaming only; `"stream": true` returns a 400)
+- **700 recorded conversations in 19 flavors**: coding, code review, debugging, CSV, data queries, reports, web research, writing, multi-turn operator sessions and more
+- **Instant and deterministic**: no generation delay by default, and the same request gets the same reply. Set OpenAI `user` or Anthropic `metadata.user_id` to a per-session ID to vary replies between sessions
+- **Multi-turn tool loops**: send tool results back to get the next recorded step, then a final text answer. Calls use only the tools defined in your request, and values stay the same throughout a session
+- **Router behavior**: model pools, concurrency caps with fallback, and per-key request and token limits (RPM/TPM)
+- **Fault injection**: 11 fault types, including HTTP errors, dropped connections, truncated or empty answers and malformed tool calls
+- **Runtime control and monitoring**: change profiles without a restart, and read statistics as JSON or Prometheus metrics
+- **Built to scale out**: designed for load tests with about 20,000 concurrent sessions. Matching is stateless, so you can run several processes on one port (`-reuseport`, Linux) or several hosts behind a load balancer
+- **Recording tools**: record scenarios from a catalog, or capture an OpenAI-compatible client's traffic through a proxy
+
+### Run llmsim
+
+```bash
+git clone https://github.com/saichler/l8opensim.git
+cd l8opensim/go/llmsim
+go build -o llmsim ./cmd/llmsim
+ulimit -n 65536        # or pass -min-fds 0 to serve for small tests
+./llmsim serve         # listens on :9080
+```
+
+Run it from `go/llmsim`, where the default `profiles/` and `scenarios/` paths resolve. Then, from another terminal:
+
+```bash
+# OpenAI Chat Completions
+curl http://localhost:9080/v1/chat/completions \
+  -H "Authorization: Bearer sk-sim-agent-1" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-oss-120b","messages":[{"role":"user","content":"Write a Go program that counts lines, words and characters in files, like wc."}]}'
+
+# Anthropic Messages, with the kind of reply set by a #sim: tag
+curl http://localhost:9080/v1/messages \
+  -H "x-api-key: sk-sim-agent-1" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"claude-sim","max_tokens":2000,"messages":[{"role":"user","content":"#sim:csv_generate employees please"}]}'
+```
+
+The `sk-sim-*` keys come from the simulator profiles and are not secrets. To turn off key checks, start the server with `-auth off`. The model names are simulator aliases; `GET /v1/models` lists them.
+
+### Profiles
+
+| Profile | Behavior |
+|---------|----------|
+| `default` | Unlimited capacity and no injected faults; 5% of recordings served are flawed |
+| `limited` | Concurrency caps and per-key RPM/TPM limits; over a limit, you get an immediate 429 with `Retry-After` |
+| `chaos` | Injected HTTP errors, dropped connections, and bad or truncated outputs; 15% of recordings served are flawed |
+
+Choose a profile at startup with `-profile`, or change it while the server runs:
+
+```bash
+curl -X PUT http://localhost:9080/sim/profile -d '{"name":"limited"}'
+curl -X PUT http://localhost:9080/sim/profile -d '{"faults":{"http_429":0.05}}'
+```
+
+> `/sim/profile` needs no API key, so anyone who can reach the port can change the profile. Run llmsim only on a trusted test network.
+
+### Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/v1/chat/completions` | POST | OpenAI Chat Completions |
+| `/v1/messages` | POST | Anthropic Messages |
+| `/v1/search`, `/v1/fetch` | POST | Simulated web tools |
+| `/v1/models` | GET | Available model aliases |
+| `/sim/profile` | GET, PUT | Read or change the active profile |
+| `/sim/stats` | GET | Statistics (JSON) |
+| `/metrics` | GET | Statistics (Prometheus) |
+| `/health` | GET | Health check |
+
+For more, see the [quick start](go/llmsim/README.md) and the [full reference](go/llmsim/LLMSIM-USAGE.md), which covers flavors, reply matching, faults and recording.
+
 ## Device Types
 
 **28 device types across 8 categories:**
@@ -522,6 +606,14 @@ opensim/
 │   │   │   ├── linux_server/
 │   │   │   └── ...                  # 28 device type directories total
 │   │   └── worldcities/             # 98 CSV files with world city data
+│   ├── llmsim/                      # LLM API simulator (standalone)
+│   │   ├── cmd/llmsim/              # CLI: serve, record, proxy-record, flavor-check
+│   │   ├── engine/                  # APIs, reply matching, flavoring, limits, faults, stats
+│   │   ├── recorder/                # Catalog recorder and recording proxy
+│   │   ├── profiles/                # default, limited and chaos profiles
+│   │   ├── scenarios/               # Catalog, fixtures and 700 recorded conversations
+│   │   ├── README.md                # Quick start
+│   │   └── LLMSIM-USAGE.md          # Full reference
 │   ├── l8/                          # Layer 8 integration service
 │   │   ├── main.go                  # vnet overlay + HTTPS web proxy (port 9095)
 │   │   ├── build.sh                 # Docker build script
@@ -530,10 +622,12 @@ opensim/
 │   │   └── web/                     # Landing page (login, register)
 │   ├── proxy/                       # HTTP proxy to simulator backend
 │   │   └── Proxy.go                 # Reverse proxy implementation
-│   ├── tests/                       # Device and polling tests
+│   ├── tests/                       # Device, polling and llmsim tests
 │   │   ├── TestDevices_test.go      # Integration tests
 │   │   ├── Devices.go               # Test device utilities
-│   │   └── Polling.go               # Polling test helpers
+│   │   ├── Polling.go               # Polling test helpers
+│   │   ├── TestLLMSim_test.go       # llmsim tests
+│   │   └── LLMSimHelpers.go         # llmsim test helpers
 │   ├── go.mod                       # Go module (Go 1.26.1)
 │   └── go.sum                       # Go module checksums
 ├── diagnose_system.sh               # System diagnostics script
@@ -628,6 +722,13 @@ go mod tidy
 go build -o simulator .
 ```
 
+To build the LLM simulator, from the repository root:
+
+```bash
+cd go/llmsim
+go build -o llmsim ./cmd/llmsim
+```
+
 ### Docker Build
 
 ```bash
@@ -663,6 +764,8 @@ go test ./...
 - **Network Monitoring Testing**: Test SNMP v2c/v3 polling applications with dynamic metrics
 - **GPU Infrastructure Monitoring**: Validate GPU monitoring tools against NVIDIA DCGM OIDs with realistic per-GPU metric cycling
 - **AI/HPC Infrastructure Testing**: Simulate DGX/HGX GPU clusters for monitoring tool development
+- **AI Agent Load Testing**: Run many concurrent agent sessions, including tool loops, without GPUs or a real model
+- **LLM Client Resilience Testing**: Check how clients handle rate limits, HTTP errors, dropped connections and malformed tool calls
 - **Automation Development**: Develop SSH-based network automation with VT100 terminal support
 - **Load Testing**: Simulate large network topologies with 30,000+ devices
 - **Training**: Network management skill development

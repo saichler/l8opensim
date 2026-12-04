@@ -3,9 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OpenSim | Layer 8 Device Simulation</title>
-    <meta name="description" content="OpenSim is a Layer 8 device simulation environment for testing monitoring systems, automation, and infrastructure workflows against realistic network and GPU device fleets.">
-    <meta name="keywords" content="OpenSim, network simulator, SNMP, SNMPv3, SSH, GPU monitoring, device simulation, Layer 8">
+    <title>OpenSim | Layer 8 Device and LLM Simulation</title>
+    <meta name="description" content="OpenSim is a Layer 8 device simulation environment for testing monitoring systems, automation, and infrastructure workflows against realistic network and GPU device fleets. It also includes an LLM API simulator for load testing AI agents.">
+    <meta name="keywords" content="OpenSim, network simulator, SNMP, SNMPv3, SSH, GPU monitoring, device simulation, LLM simulator, AI agent load testing, OpenAI API, Anthropic API, Layer 8">
     <link rel="icon" href="/logo2.png" type="image/png">
     <link rel="stylesheet" href="web_base.css">
     <link rel="stylesheet" href="web_components.css">
@@ -20,6 +20,7 @@
             <ul class="nav-menu">
                 <li><a href="#overview" class="nav-link">Overview</a></li>
                 <li><a href="#components" class="nav-link">Components</a></li>
+                <li><a href="#llm" class="nav-link">LLM Simulator</a></li>
                 <li><a href="#start" class="nav-link">Start</a></li>
                 <li><a href="#docs" class="nav-link">Docs</a></li>
                 <li><a href="https://github.com/saichler/l8opensim" class="nav-link" target="_blank" rel="noreferrer">GitHub</a></li>
@@ -43,7 +44,8 @@
                     <p class="hero-summary">
                         OpenSim creates realistic network and GPU device fleets with SNMP v2c/v3, SSH, VT100 terminal
                         behavior, HTTPS APIs, and dynamic metrics so monitoring, automation, and inventory tooling can
-                        be exercised against something closer to production.
+                        be exercised against something closer to production. Its LLM simulator lets you load test AI
+                        agents without GPUs or a real model.
                     </p>
                     <div class="hero-actions">
                         <a href="#start" class="btn btn-primary">Start with OpenSim</a>
@@ -57,6 +59,7 @@
                         <li>Large simulated fleets with realistic interface, protocol, and metric behavior.</li>
                         <li>Network and GPU profiles for monitoring systems, collectors, and automation flows.</li>
                         <li>A web app, API surface, CSV export, and route generation for repeatable test environments.</li>
+                        <li>An LLM simulator that works with OpenAI and Anthropic clients, with tool calls, rate limits, and faults.</li>
                     </ul>
                 </aside>
             </div>
@@ -162,6 +165,93 @@
             </div>
         </section>
 
+        <section class="section" id="llm">
+            <div class="container">
+                <div class="section-header">
+                    <p class="section-kicker">LLM Simulator</p>
+                    <h2 class="section-title">Load test AI agents without GPUs or a real model.</h2>
+                    <p class="section-subtitle">
+                        llmsim is a standalone server that works with OpenAI and Anthropic clients. It replies instantly
+                        with conversations recorded from a real model, and changes names, numbers, sites, and CSV rows
+                        for each conversation. It does no inference: replies are realistic in shape, size, and tool use,
+                        but they are not real answers to your exact question.
+                    </p>
+                </div>
+
+                <div class="signal-grid">
+                    <div class="signal-card reveal">
+                        <p class="signal-label">Recordings</p>
+                        <p class="signal-value">700</p>
+                        <p class="signal-copy">Recorded conversations, including multi-turn operator sessions.</p>
+                    </div>
+                    <div class="signal-card reveal">
+                        <p class="signal-label">Flavors</p>
+                        <p class="signal-value">19</p>
+                        <p class="signal-copy">Kinds of conversation, including coding, reviews, CSV, data queries, reports, and web research.</p>
+                    </div>
+                    <div class="signal-card reveal">
+                        <p class="signal-label">Faults</p>
+                        <p class="signal-value">11</p>
+                        <p class="signal-copy">Fault types, from HTTP errors and dropped connections to malformed tool calls.</p>
+                    </div>
+                </div>
+
+                <div class="features-grid llm-grid">
+                    <article class="feature-card reveal">
+                        <p class="feature-kicker">APIs</p>
+                        <h3 class="feature-title">OpenAI and Anthropic, with tools</h3>
+                        <p class="feature-description">
+                            Use Chat Completions or Messages (non-streaming). Send tool results back to get the next recorded step, then a final answer. Calls use only the tools you define.
+                        </p>
+                    </article>
+                    <article class="feature-card reveal">
+                        <p class="feature-kicker">Sessions</p>
+                        <h3 class="feature-title">Varied, but repeatable</h3>
+                        <p class="feature-description">
+                            The same request always gets the same reply. Give each session its own user ID to vary replies between sessions, while names and numbers stay the same within each one.
+                        </p>
+                    </article>
+                    <article class="feature-card reveal">
+                        <p class="feature-kicker">Control</p>
+                        <h3 class="feature-title">Limits and failures on demand</h3>
+                        <p class="feature-description">
+                            Add concurrency caps, rate limits, or faults without a restart. Track results as JSON or Prometheus metrics. Run more processes or hosts to scale out.
+                        </p>
+                    </article>
+                </div>
+
+                <div class="steps-container llm-grid">
+                    <article class="step-card reveal">
+                        <p class="step-number">1</p>
+                        <h3 class="step-title">Build llmsim</h3>
+                        <p class="step-description">You need Go 1.26 or later. llmsim does not need root access or TUN interfaces.</p>
+                        <pre class="code-block"><button class="copy-btn" onclick="copyToClipboard(this)" data-text="git clone https://github.com/saichler/l8opensim.git&#10;cd l8opensim/go/llmsim&#10;go build -o llmsim ./cmd/llmsim">Copy</button>
+git clone https://github.com/saichler/l8opensim.git
+cd l8opensim/go/llmsim
+go build -o llmsim ./cmd/llmsim</pre>
+                    </article>
+                    <article class="step-card reveal">
+                        <p class="step-number">2</p>
+                        <h3 class="step-title">Start the server</h3>
+                        <p class="step-description">Raise the open-file limit, then start llmsim on port 9080.</p>
+                        <pre class="code-block"><button class="copy-btn" onclick="copyToClipboard(this)" data-text="ulimit -n 65536&#10;./llmsim serve">Copy</button>
+ulimit -n 65536
+./llmsim serve</pre>
+                    </article>
+                    <article class="step-card reveal">
+                        <p class="step-number">3</p>
+                        <h3 class="step-title">Send a request</h3>
+                        <p class="step-description">From another terminal, use a built-in simulator key. It is not a secret.</p>
+                        <pre class="code-block"><button class="copy-btn" onclick="copyToClipboard(this)" data-text="curl http://localhost:9080/v1/chat/completions \&#10;  -H &quot;Authorization: Bearer sk-sim-agent-1&quot; \&#10;  -H &quot;Content-Type: application/json&quot; \&#10;  -d &#x27;{&quot;model&quot;:&quot;gpt-oss-120b&quot;,&quot;messages&quot;:[{&quot;role&quot;:&quot;user&quot;,&quot;content&quot;:&quot;Write a Go program that counts lines, words and characters in files, like wc.&quot;}]}&#x27;">Copy</button>
+curl http://localhost:9080/v1/chat/completions \
+  -H "Authorization: Bearer sk-sim-agent-1" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-oss-120b","messages":[{"role":"user","content":"Write a Go program that counts lines, words and characters in files, like wc."}]}'</pre>
+                    </article>
+                </div>
+            </div>
+        </section>
+
         <section class="use-cases section" id="use-cases">
             <div class="container">
                 <div class="section-header">
@@ -197,6 +287,14 @@
                     <article class="use-case-card reveal">
                         <h3 class="use-case-title">Operator training and demos</h3>
                         <p class="use-case-description">Provide realistic environments for product walkthroughs and operator onboarding without production risk.</p>
+                    </article>
+                    <article class="use-case-card reveal">
+                        <h3 class="use-case-title">AI agent load testing</h3>
+                        <p class="use-case-description">Run many agent sessions at once, including multi-turn tool loops, without paying for GPUs or model calls.</p>
+                    </article>
+                    <article class="use-case-card reveal">
+                        <h3 class="use-case-title">LLM client resilience</h3>
+                        <p class="use-case-description">Check retries and error handling against rate limits, HTTP errors, dropped connections, and malformed tool calls.</p>
                     </article>
                 </div>
             </div>
@@ -336,6 +434,16 @@ curl -X POST http://localhost:8080/api/v1/devices \
                         <h3 class="doc-title">Device endpoint</h3>
                         <p class="doc-description">Inspect the device API entry point used by the simulator app.</p>
                     </a>
+                    <a href="https://github.com/saichler/l8opensim/blob/main/go/llmsim/README.md" class="doc-card reveal" target="_blank" rel="noreferrer">
+                        <p class="doc-kicker">LLM</p>
+                        <h3 class="doc-title">LLM simulator quick start</h3>
+                        <p class="doc-description">Build llmsim, connect a client, and choose a load-test profile.</p>
+                    </a>
+                    <a href="https://github.com/saichler/l8opensim/blob/main/go/llmsim/LLMSIM-USAGE.md" class="doc-card reveal" target="_blank" rel="noreferrer">
+                        <p class="doc-kicker">LLM</p>
+                        <h3 class="doc-title">LLM simulator reference</h3>
+                        <p class="doc-description">Endpoints, flavors, reply matching, faults, stats, and recording.</p>
+                    </a>
                 </div>
             </div>
         </section>
@@ -345,13 +453,14 @@ curl -X POST http://localhost:8080/api/v1/devices \
         <div class="container footer-content">
             <div class="footer-section footer-brand">
                 <h3>OpenSim</h3>
-                <p>Layer 8 device simulation for monitoring, automation, and infrastructure workflow validation.</p>
+                <p>Layer 8 device and LLM simulation for testing monitoring, automation, infrastructure workflows, and AI agents.</p>
             </div>
             <div class="footer-section">
                 <h4>Sections</h4>
                 <ul>
                     <li><a href="#overview">Overview</a></li>
                     <li><a href="#components">Components</a></li>
+                    <li><a href="#llm">LLM Simulator</a></li>
                     <li><a href="#start">Start</a></li>
                     <li><a href="#docs">Docs</a></li>
                 </ul>

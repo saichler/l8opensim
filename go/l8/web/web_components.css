@@ -19,6 +19,14 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.llm-grid {
+    margin-top: 18px;
+}
+
+.llm-grid > * {
+    min-width: 0;
+}
+
 .components,
 .start,
 .documentation {
