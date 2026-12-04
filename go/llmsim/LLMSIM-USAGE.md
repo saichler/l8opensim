@@ -98,8 +98,9 @@ print(r.choices[0].message.content)
 | `llmsim-muse` | `llmsim` | OpenAI | `muse-glimmer-30b` |
 | `llmsim-anthropic` | `llmsim-anthropic` | Anthropic | `claude-sim` |
 
-Both providers point at `http://192.168.1.176:9080/v1` (plain HTTP, so no CA is needed). If llmsim runs on another
-host, change `baseUrl` in both providers. Select one of the profiles for a Tanto conversation. The `default`
+Both providers point at `http://172.18.0.1:9080/v1` (plain HTTP, so no CA is needed): the KIND network's bridge,
+which is how pods reach llmsim on the KIND host whatever its LAN address is. If llmsim runs on another host, change
+`baseUrl` in both providers. Select one of the profiles for a Tanto conversation. The `default`
 profile (the real LLM) stays the default.
 
 ## Choosing what answers
