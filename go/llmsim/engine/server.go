@@ -34,6 +34,11 @@ type Options struct {
 	AuthOff     bool
 	TraceFile   string
 	TraceSample float64
+	// AnswerLatency and ToolLatency, when set, replace the profiles'
+	// answer_latency_ms and tool_latency_ms (serve -latency and
+	// -tool-latency); they hold across profile switches.
+	AnswerLatency *time.Duration
+	ToolLatency   *time.Duration
 }
 
 // Engine is the simulator: profiles, cassettes, router state and stats.
@@ -47,6 +52,9 @@ type Engine struct {
 	limiter  rateLimiter
 	trace    *tracer
 	authOff  bool
+	// answerLatency and toolLatency override the profile when not negative.
+	answerLatency time.Duration
+	toolLatency   time.Duration
 }
 
 // New loads the profiles and the cassettes.
@@ -78,7 +86,14 @@ func New(o Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{profiles: profiles, lib: lib, stats: newStats(), trace: tr, authOff: o.AuthOff}
+	e := &Engine{profiles: profiles, lib: lib, stats: newStats(), trace: tr, authOff: o.AuthOff,
+		answerLatency: -1, toolLatency: -1}
+	if o.AnswerLatency != nil {
+		e.answerLatency = *o.AnswerLatency
+	}
+	if o.ToolLatency != nil {
+		e.toolLatency = *o.ToolLatency
+	}
 	e.prof.Store(rp)
 	return e, nil
 }
@@ -197,6 +212,11 @@ func (e *Engine) serveChat(w http.ResponseWriter, r *http.Request, api string) {
 		e.fail(w, api, start, http.StatusInternalServerError, err.Error(), 0)
 		return
 	}
+	if !e.waitLatency(r, start, p, rep) {
+		putBuffer(out)
+		e.stats.observe(time.Since(start), 0, 0)
+		return
+	}
 	n := out.Len()
 	writeRaw(w, http.StatusOK, out.Bytes())
 	putBuffer(out)
@@ -222,6 +242,38 @@ func (e *Engine) countReply(req *Request, rep *Reply, how string, subs int) {
 	}
 	if req.NoTools {
 		e.stats.noTools.Add(1)
+	}
+}
+
+// latencyFor is the least time the reply takes: the answer latency for a
+// reply to the user, the tool latency for a reply that calls tools.
+func (e *Engine) latencyFor(p *runtimeProfile, rep *Reply) time.Duration {
+	if len(rep.Calls) > 0 {
+		if e.toolLatency >= 0 {
+			return e.toolLatency
+		}
+		return time.Duration(p.ToolLatencyMs) * time.Millisecond
+	}
+	if e.answerLatency >= 0 {
+		return e.answerLatency
+	}
+	return time.Duration(p.AnswerLatencyMs) * time.Millisecond
+}
+
+// waitLatency holds the reply until its latency has passed since start. It
+// returns false when the client went away first.
+func (e *Engine) waitLatency(r *http.Request, start time.Time, p *runtimeProfile, rep *Reply) bool {
+	left := e.latencyFor(p, rep) - time.Since(start)
+	if left <= 0 {
+		return true
+	}
+	t := time.NewTimer(left)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-r.Context().Done():
+		return false
 	}
 }
 

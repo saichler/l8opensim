@@ -27,6 +27,7 @@ import (
 	"os/signal"
 	"sort"
 	"syscall"
+	"time"
 
 	"github.com/saichler/l8opensim/go/llmsim/engine"
 	"github.com/saichler/l8opensim/go/llmsim/recorder"
@@ -81,14 +82,26 @@ func serve(args []string) error {
 	minFDs := fs.Uint64("min-fds", 65536, "minimum open-files limit required (0 = no check)")
 	traceFile := fs.String("trace-file", "", "sampled JSON-lines trace of matched requests")
 	traceSample := fs.Float64("trace-sample", 0.01, "fraction of requests traced")
+	latency := fs.Duration("latency", 0, "least time of a reply that answers the user, e.g. 1s (unset: the profile's answer_latency_ms)")
+	toolLatency := fs.Duration("tool-latency", 0, "least time of a reply that calls tools (unset: the profile's tool_latency_ms)")
 	_ = fs.Parse(args)
+	var answerOverride, toolOverride *time.Duration
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "latency":
+			answerOverride = latency
+		case "tool-latency":
+			toolOverride = toolLatency
+		}
+	})
 	if *minFDs > 0 {
 		if err := engine.CheckFileLimit(*minFDs); err != nil {
 			return err
 		}
 	}
 	e, err := engine.New(engine.Options{ProfileDir: *profiles, Profile: *profile, ScenarioDir: *scenarios,
-		AuthOff: *auth == "off", TraceFile: *traceFile, TraceSample: *traceSample})
+		AuthOff: *auth == "off", TraceFile: *traceFile, TraceSample: *traceSample,
+		AnswerLatency: answerOverride, ToolLatency: toolOverride})
 	if err != nil {
 		return err
 	}
@@ -98,8 +111,8 @@ func serve(args []string) error {
 		return err
 	}
 	srv := engine.NewHTTPServer(e.Handler())
-	log.Printf("llmsim serving on %s: profile %s, %d cassettes in %d flavors, auth %s",
-		*listen, e.ProfileName(), e.Library().Size(), len(e.Library().Flavors()), *auth)
+	log.Printf("llmsim serving on %s: profile %s, %d cassettes in %d flavors, auth %s, latency answer %s tool %s",
+		*listen, e.ProfileName(), e.Library().Size(), len(e.Library().Flavors()), *auth, *latency, *toolLatency)
 	go func() {
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)

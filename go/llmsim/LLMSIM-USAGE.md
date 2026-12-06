@@ -31,6 +31,8 @@ curl http://localhost:9080/health               # → {"status":"ok"}
 | `-reuseport` | `false` | SO_REUSEPORT: run several llmsim processes on the same port |
 | `-min-fds` | `65536` | Fail at start if the open-files limit is lower (0 = no check) |
 | `-trace-file`, `-trace-sample` | —, `0.01` | Sampled JSON-lines trace of matched requests |
+| `-latency` | profile (`0`) | Least time of a reply that answers the user, e.g. `1s`. Replaces the profile's `answer_latency_ms`, also after a profile switch |
+| `-tool-latency` | profile (`0`) | Least time of a reply that calls tools. Replaces the profile's `tool_latency_ms` |
 
 ## Endpoints (one port, routed by the `model` field)
 
@@ -137,7 +139,10 @@ Anthropic `metadata.user_id` field.
 
 ## Behavior you can rely on
 
-- **Instant:** no generation delay, unless the opt-in `slow_response` fault is enabled.
+- **Instant by default:** no generation delay, unless a latency is set (`-latency`, `-tool-latency`, or the
+  profile's `answer_latency_ms` / `tool_latency_ms`) or the opt-in `slow_response` fault is enabled. A latency
+  is the least time a reply takes from when the request arrived: a Tanto turn with two tool rounds and
+  `-latency 1s -tool-latency 0` answers in about 1 s.
 - **Deterministic:** the same request returns the same answer, on any llmsim instance. The key is the normalized
   last user message, the number of user messages and the first user message, plus the OpenAI `user` field or the
   Anthropic `metadata.user_id` when present. Different conversations get different, flavored answers (names,
@@ -171,6 +176,7 @@ curl http://localhost:9080/sim/profile                                          
 curl -X PUT http://localhost:9080/sim/profile -d '{"name":"limited"}'            # switch profile
 curl -X PUT http://localhost:9080/sim/profile -d '{"faults":{"http_429":0.05}}'  # patch one knob (maps merge)
 curl -X PUT http://localhost:9080/sim/profile -d '{"pools":{"coder":{"max_concurrent":200}}}'
+curl -X PUT http://localhost:9080/sim/profile -d '{"answer_latency_ms":1000}'    # every answer takes at least 1 s
 ```
 
 Faults (rates are fractions of requests; all off in `default`):
@@ -196,6 +202,7 @@ Other profile fields:
 - `pools` (`max_concurrent`, `fallback`)
 - `reject_status`
 - `retry_after_seconds`
+- `answer_latency_ms`, `tool_latency_ms` (least time of a reply; 0 = instant)
 - `flawed_fraction`
 - `flavor_mix`
 - `classifier` (`flavor`, `all`, `any`, `tools`)

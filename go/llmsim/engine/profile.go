@@ -39,10 +39,15 @@ type Profile struct {
 	RetryAfterSeconds int                `json:"retry_after_seconds"`
 	Faults            map[string]float64 `json:"faults"`
 	SlowResponseMs    int                `json:"slow_response_ms"`
-	FlawedFraction    float64            `json:"flawed_fraction"`
-	FlavorMix         map[string]float64 `json:"flavor_mix"`
-	Classifier        []ClassifierRule   `json:"classifier"`
-	CompactionMarker  string             `json:"compaction_marker"`
+	// AnswerLatencyMs is the least time a reply that answers the user (no
+	// tool calls) takes, counted from when the request arrived; 0 = instant.
+	AnswerLatencyMs int `json:"answer_latency_ms"`
+	// ToolLatencyMs is the same for a reply that asks for tool calls.
+	ToolLatencyMs    int                `json:"tool_latency_ms"`
+	FlawedFraction   float64            `json:"flawed_fraction"`
+	FlavorMix        map[string]float64 `json:"flavor_mix"`
+	Classifier       []ClassifierRule   `json:"classifier"`
+	CompactionMarker string             `json:"compaction_marker"`
 }
 
 // KeyConfig is one simulated API key with its limits (0 = unlimited).
