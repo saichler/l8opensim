@@ -15,8 +15,12 @@ your exact question.
 cd go/llmsim
 go build -o llmsim ./cmd/llmsim
 ./llmsim serve                                  # :9080, profile "default", cassettes in scenarios/recorded
-curl http://localhost:9080/health               # → {"status":"ok"}
+curl --cacert certs/llmsim-ca.crt https://localhost:9080/health               # → {"status":"ok"}
 ```
+
+llmsim speaks HTTPS like a real LLM provider: HTTP/2 (one connection carries many concurrent calls) with HTTP/1.1
+for older clients, and every API call needs a key. The first start makes a CA in `certs/`; clients trust
+`certs/llmsim-ca.crt` (the private keys stay in `certs/`, which git ignores). `-tls off` serves plain HTTP.
 
 `serve` flags:
 
@@ -27,7 +31,10 @@ curl http://localhost:9080/health               # → {"status":"ok"}
 | `-profile` | `default` | Profile to start with |
 | `-scenarios` | `scenarios/recorded` | Directory with the recorded cassettes |
 | `-auth` | `on` | `off` skips API key checks |
-| `-tls-cert`, `-tls-key` | — | Serve HTTPS with this certificate and key (plain HTTP otherwise) |
+| `-tls` | `auto` | `auto`: HTTPS (HTTP/2 and HTTP/1.1) with llmsim's own CA; `off`: plain HTTP |
+| `-tls-dir` | `certs` | Where auto-TLS keeps its CA (`llmsim-ca.crt`, made once) and the server certificate (issued at every start) |
+| `-tls-hosts` | — | Extra names or IPs of the server certificate, comma separated. It always names `localhost`, `llmsim` and every address of the host's interfaces, the KIND bridge `172.18.0.1` included |
+| `-tls-cert`, `-tls-key` | — | Serve HTTPS with this certificate and key instead of the auto-TLS one |
 | `-reuseport` | `false` | SO_REUSEPORT: run several llmsim processes on the same port |
 | `-min-fds` | `65536` | Fail at start if the open-files limit is lower (0 = no check) |
 | `-trace-file`, `-trace-sample` | —, `0.01` | Sampled JSON-lines trace of matched requests |
@@ -70,22 +77,22 @@ These are simulator keys, not secrets. A wrong or missing key, or a key used on 
 ## Examples
 
 ```bash
-curl http://localhost:9080/v1/chat/completions -H "Authorization: Bearer sk-sim-tanto-1" \
+curl --cacert certs/llmsim-ca.crt https://localhost:9080/v1/chat/completions -H "Authorization: Bearer sk-sim-tanto-1" \
   -H "Content-Type: application/json" \
   -d '{"model":"gpt-oss-120b","messages":[{"role":"user","content":"Write a Go program that counts lines, words and characters in files, like wc."}]}'
 
-curl http://localhost:9080/v1/messages -H "x-api-key: sk-sim-tanto-2" -H "anthropic-version: 2023-06-01" \
+curl --cacert certs/llmsim-ca.crt https://localhost:9080/v1/messages -H "x-api-key: sk-sim-tanto-2" -H "anthropic-version: 2023-06-01" \
   -H "Content-Type: application/json" \
   -d '{"model":"claude-sim","max_tokens":2000,"messages":[{"role":"user","content":"#sim:csv_generate employees please"}]}'
 
-curl http://localhost:9080/v1/search -H "Authorization: Bearer sk-sim-tanto-1" -d '{"query":"latest kubernetes release"}'
+curl --cacert certs/llmsim-ca.crt https://localhost:9080/v1/search -H "Authorization: Bearer sk-sim-tanto-1" -d '{"query":"latest kubernetes release"}'
 ```
 
 Python (openai SDK):
 
 ```python
 from openai import OpenAI
-llm = OpenAI(base_url="http://localhost:9080/v1", api_key="sk-sim-tanto-1")
+llm = OpenAI(base_url="https://localhost:9080/v1", api_key="sk-sim-tanto-1")
 r = llm.chat.completions.create(model="gpt-oss-120b", messages=[{"role": "user", "content": "What is BGP?"}])
 print(r.choices[0].message.content)
 ```
@@ -100,7 +107,7 @@ print(r.choices[0].message.content)
 | `llmsim-muse` | `llmsim` | OpenAI | `muse-glimmer-30b` |
 | `llmsim-anthropic` | `llmsim-anthropic` | Anthropic | `claude-sim` |
 
-Both providers point at `http://172.18.0.1:9080/v1` (plain HTTP, so no CA is needed): the KIND network's bridge,
+Both providers point at `https://172.18.0.1:9080/v1`, and the agent must trust `certs/llmsim-ca.crt`: the KIND network's bridge,
 which is how pods reach llmsim on the KIND host whatever its LAN address is. If llmsim runs on another host, change
 `baseUrl` in both providers. Select one of the profiles for a Tanto conversation. The `default`
 profile (the real LLM) stays the default.
@@ -172,11 +179,11 @@ Anthropic `metadata.user_id` field.
 | `chaos` | Fault injection on, 15% flawed recordings |
 
 ```bash
-curl http://localhost:9080/sim/profile                                           # show the active profile
-curl -X PUT http://localhost:9080/sim/profile -d '{"name":"limited"}'            # switch profile
-curl -X PUT http://localhost:9080/sim/profile -d '{"faults":{"http_429":0.05}}'  # patch one knob (maps merge)
-curl -X PUT http://localhost:9080/sim/profile -d '{"pools":{"coder":{"max_concurrent":200}}}'
-curl -X PUT http://localhost:9080/sim/profile -d '{"answer_latency_ms":1000}'    # every answer takes at least 1 s
+curl --cacert certs/llmsim-ca.crt https://localhost:9080/sim/profile                                           # show the active profile
+curl --cacert certs/llmsim-ca.crt -X PUT https://localhost:9080/sim/profile -d '{"name":"limited"}'            # switch profile
+curl --cacert certs/llmsim-ca.crt -X PUT https://localhost:9080/sim/profile -d '{"faults":{"http_429":0.05}}'  # patch one knob (maps merge)
+curl --cacert certs/llmsim-ca.crt -X PUT https://localhost:9080/sim/profile -d '{"pools":{"coder":{"max_concurrent":200}}}'
+curl --cacert certs/llmsim-ca.crt -X PUT https://localhost:9080/sim/profile -d '{"answer_latency_ms":1000}'    # every answer takes at least 1 s
 ```
 
 Faults (rates are fractions of requests; all off in `default`):

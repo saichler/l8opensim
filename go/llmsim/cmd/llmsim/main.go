@@ -19,6 +19,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"log"
@@ -26,6 +27,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -76,7 +78,10 @@ func serve(args []string) error {
 	profile := fs.String("profile", "default", "profile to start with")
 	scenarios := fs.String("scenarios", "scenarios/recorded", "directory with the recorded cassettes")
 	auth := fs.String("auth", "on", "API key checks: on or off")
-	certFile := fs.String("tls-cert", "", "TLS certificate (PEM); serves HTTPS when set with -tls-key")
+	tlsMode := fs.String("tls", "auto", "auto: HTTPS with llmsim's own CA (made once in -tls-dir); off: plain HTTP")
+	tlsDir := fs.String("tls-dir", "certs", "directory of the auto-TLS CA and server certificate")
+	tlsHosts := fs.String("tls-hosts", "", "extra names or IPs of the auto-TLS server certificate, comma separated")
+	certFile := fs.String("tls-cert", "", "TLS certificate (PEM), instead of the auto-TLS one")
 	keyFile := fs.String("tls-key", "", "TLS private key (PEM)")
 	reusePort := fs.Bool("reuseport", false, "SO_REUSEPORT, to run several llmsim processes on one port")
 	minFDs := fs.Uint64("min-fds", 65536, "minimum open-files limit required (0 = no check)")
@@ -111,16 +116,36 @@ func serve(args []string) error {
 		return err
 	}
 	srv := engine.NewHTTPServer(e.Handler())
-	log.Printf("llmsim serving on %s: profile %s, %d cassettes in %d flavors, auth %s, latency answer %s tool %s",
-		*listen, e.ProfileName(), e.Library().Size(), len(e.Library().Flavors()), *auth, *latency, *toolLatency)
+	scheme := "https"
+	switch {
+	case *certFile != "" && *keyFile != "":
+		pair, err := tls.LoadX509KeyPair(*certFile, *keyFile)
+		if err != nil {
+			return err
+		}
+		srv.TLSConfig = engine.TLSConfig(pair)
+	case *tlsMode == "off":
+		scheme = "http"
+	case *tlsMode == "auto":
+		cfg, ca, err := engine.AutoTLS(*tlsDir, strings.Split(*tlsHosts, ","))
+		if err != nil {
+			return fmt.Errorf("auto-TLS: %w", err)
+		}
+		srv.TLSConfig = cfg
+		log.Printf("llmsim HTTPS (h2, http/1.1): clients trust the CA %s", ca)
+	default:
+		return fmt.Errorf("-tls must be auto or off, not %q", *tlsMode)
+	}
+	log.Printf("llmsim serving %s on %s: profile %s, %d cassettes in %d flavors, auth %s, latency answer %s tool %s",
+		scheme, *listen, e.ProfileName(), e.Library().Size(), len(e.Library().Flavors()), *auth, *latency, *toolLatency)
 	go func() {
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 		<-sig
 		_ = srv.Shutdown(context.Background())
 	}()
-	if *certFile != "" && *keyFile != "" {
-		err = srv.ServeTLS(ln, *certFile, *keyFile)
+	if srv.TLSConfig != nil {
+		err = srv.ServeTLS(ln, "", "")
 	} else {
 		err = srv.Serve(ln)
 	}
