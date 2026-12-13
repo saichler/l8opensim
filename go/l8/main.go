@@ -30,28 +30,31 @@ import (
 )
 
 func main() {
-	resources := shared.ResourcesOf("opensim", 50505, 0, "")
+	resources := shared.ResourcesOf("opensim", 50505, 0)
 	resources.Logger().SetLogLevel(ifs.Info_Level)
 	net := vnet.NewVNet(resources)
 	net.Start()
 	resources.Logger().Info("vnet started!")
-	StartWebServer(9095, "/data/probler")
+	StartWebServer(9095)
 }
 
-func StartWebServer(port int, cert string) {
+func StartWebServer(port int) {
+	nic := CreateVnic(50505, "opensimweb")
+
+	certDomain, certPrivate, _ := nic.Resources().Certificate()
+
 	serverConfig := &server.RestServerConfig{
 		Host:           ipsegment.MachineIP,
 		Port:           port,
 		Authentication: true,
-		CertName:       cert,
+		CertDomain:     certDomain,
+		CertPrivate:    certPrivate,
 		Prefix:         "/opensim/",
 	}
 	svr, err := server.NewRestServerNoIndex(serverConfig)
 	if err != nil {
 		panic(err)
 	}
-
-	nic := CreateVnic(50505, "opensimweb")
 
 	//Activate the webpoints bservice
 	sla := ifs.NewServiceLevelAgreement(&server.WebService{}, ifs.WebService, 0, false, nil)
@@ -68,7 +71,7 @@ func StartWebServer(port int, cert string) {
 }
 
 func CreateVnic(vnet uint32, name string) ifs.IVNic {
-	resources := shared.ResourcesOf(name, vnet, 0, "")
+	resources := shared.ResourcesOf(name, vnet, 0)
 
 	node, _ := resources.Introspector().Inspect(&l8business.L8Business{})
 	resources.Introspector().Decorators().AddPrimaryKeyDecorator(node, "TaxId")
