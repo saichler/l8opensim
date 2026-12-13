@@ -1,0 +1,140 @@
+# verifysim test-only deployment for KIND.
+#
+# IMPORTANT: this manifest is for test clusters only. verifysim must
+# never be enabled in production configuration — it is a simulator that
+# returns fabricated identity verification outcomes and must not sit on
+# any path that handles real customer data. Guard its install with the
+# `tier=test` label selector on the target namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: verifysim
+  labels:
+    tier: test
+    simulator: verifysim
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: verifysim-keys
+  namespace: verifysim
+type: Opaque
+stringData:
+  # Test-only isolation safeguards, not real credentials. Rotate per
+  # test run if the value leaks outside the test cluster.
+  stripe-key: sk_test_sim
+  stripe-webhook-secret: whsec_sim
+  verifiedfast-key: rk_sim
+  control-key: ctl_sim
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: verifysim
+  namespace: verifysim
+  labels:
+    app: verifysim
+    tier: test
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: verifysim
+  template:
+    metadata:
+      labels:
+        app: verifysim
+        tier: test
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: verifysim
+          image: verifysim:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - serve
+            - -listen=:8080
+            - -public-base-url=http://localhost:18080
+            - -webhook-allow=l8legal,l8legal.l8legal,l8legal.l8legal.svc.cluster.local
+          env:
+            - name: VERIFYSIM_STRIPE_KEY
+              valueFrom:
+                secretKeyRef: { name: verifysim-keys, key: stripe-key }
+            - name: VERIFYSIM_STRIPE_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef: { name: verifysim-keys, key: stripe-webhook-secret }
+            - name: VERIFYSIM_VERIFIEDFAST_KEY
+              valueFrom:
+                secretKeyRef: { name: verifysim-keys, key: verifiedfast-key }
+            - name: VERIFYSIM_CONTROL_KEY
+              valueFrom:
+                secretKeyRef: { name: verifysim-keys, key: control-key }
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "32Mi"
+            limits:
+              cpu: "500m"
+              memory: "128Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: verifysim
+  namespace: verifysim
+  labels:
+    app: verifysim
+spec:
+  selector:
+    app: verifysim
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# NetworkPolicy keeping the control plane off the public internet. The
+# simulator talks only to pods in the l8legal namespace (and itself) and
+# receives traffic only from l8legal.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: verifysim-isolation
+  namespace: verifysim
+spec:
+  podSelector:
+    matchLabels:
+      app: verifysim
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: l8legal
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              name: l8legal
+    - to:
+        - podSelector:
+            matchLabels:
+              app: verifysim
