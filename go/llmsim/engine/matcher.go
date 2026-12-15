@@ -86,11 +86,12 @@ func bind(p *runtimeProfile, lib *Library, req *Request, seed uint64) binding {
 		return binding{c: ref.c, turn: ref.turn, flavor: ref.c.Flavor, how: BindExact}
 	}
 	if req.UserCount > 1 {
-		// A follow-up worded differently from the recording: continue the
-		// recorded session that the first message started.
+		// A follow-up worded differently from the recording, or a script on
+		// its next round: continue the recorded session that the first
+		// message started, at the same place in the script.
 		if starts := sessionStarts(lib, req); len(starts) > 0 {
 			c := starts[mix(conv, 5)%uint64(len(starts))]
-			return binding{c: c, turn: req.UserCount - 1, flavor: c.Flavor, how: BindSession}
+			return binding{c: c, turn: sessionTurn(c, req.UserCount), flavor: c.Flavor, how: BindSession}
 		}
 	}
 	if flavor := classify(p, req); flavor != "" && lib.byFlavor[flavor] != nil {
@@ -113,15 +114,23 @@ func sameConversation(refs []cassetteRef, req *Request) []cassetteRef {
 }
 
 // sessionStarts returns the multi-turn cassettes that begin with the
-// request's first user message and are long enough for its position.
+// request's first user message. A chat that cycles its script runs past the
+// recording; it is mapped back into it by sessionTurn.
 func sessionStarts(lib *Library, req *Request) []*Cassette {
 	out := []*Cassette{}
 	for _, r := range lib.byUser[normalize(req.FirstUser)] {
-		if r.turn == 0 && len(r.c.turns) >= req.UserCount {
+		if r.turn == 0 && len(r.c.turns) > 1 {
 			out = append(out, r.c)
 		}
 	}
 	return out
+}
+
+// sessionTurn maps the n-th user message of a conversation to the cassette
+// turn at the same place in the script: a script of 7 turns that is on its
+// second round sends message 9 as turn 2.
+func sessionTurn(c *Cassette, userCount int) int {
+	return (userCount - 1) % len(c.turns)
 }
 
 // mixFlavor draws a flavor from the profile's weighted mix (only flavors that

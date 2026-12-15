@@ -389,6 +389,12 @@ func TestLLMSimSessionContinuity(t *testing.T) {
 	if !strings.HasPrefix(t3, "S1-T3") {
 		t.Fatalf("session continuation: %q", t3)
 	}
+	// A chat that cycles its script maps back into the recording: message 5
+	// of a 3-turn session is turn 2 of its second round.
+	t5 := ask("Any critical alarms?", t1, "ok", "x", "y", "z", "again", "x2", "go on then")
+	if !strings.HasPrefix(t5, "S1-T2") {
+		t.Fatalf("cycled session continuation: %q", t5)
+	}
 	// Flavored values stay the same across the turns of a session.
 	site := strings.TrimPrefix(t1, "S1-T1 site ")
 	if !strings.HasSuffix(t3, "site "+site) {
