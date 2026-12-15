@@ -395,6 +395,11 @@ func TestLLMSimSessionContinuity(t *testing.T) {
 	if !strings.HasPrefix(t5, "S1-T2") {
 		t.Fatalf("cycled session continuation: %q", t5)
 	}
+	// A message recorded with another parameter value (one word apart), in a
+	// conversation whose start is gone (compacted), still gets that recording.
+	if got := ask("Hello there, my friend.", "x", "Clear the disk alarms."); got != "S2-T1" {
+		t.Fatalf("one-word-apart message: %q", got)
+	}
 	// Flavored values stay the same across the turns of a session.
 	site := strings.TrimPrefix(t1, "S1-T1 site ")
 	if !strings.HasSuffix(t3, "site "+site) {

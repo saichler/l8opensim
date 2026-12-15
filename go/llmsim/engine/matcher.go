@@ -16,6 +16,7 @@
 package engine
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -94,6 +95,10 @@ func bind(p *runtimeProfile, lib *Library, req *Request, seed uint64) binding {
 			return binding{c: c, turn: sessionTurn(c, req.UserCount), flavor: c.Flavor, how: BindSession}
 		}
 	}
+	if near := nearUser(lib, req); len(near) > 0 {
+		ref := near[mix(seed, 5)%uint64(len(near))]
+		return binding{c: ref.c, turn: ref.turn, flavor: ref.c.Flavor, how: BindExact}
+	}
 	if flavor := classify(p, req); flavor != "" && lib.byFlavor[flavor] != nil {
 		return pickInFlavor(p, lib, req, seed, flavor, BindClassifier)
 	}
@@ -122,6 +127,39 @@ func sessionStarts(lib *Library, req *Request) []*Cassette {
 		if r.turn == 0 && len(r.c.turns) > 1 {
 			out = append(out, r.c)
 		}
+	}
+	return out
+}
+
+// nearUser returns the recorded turns whose user message differs from the
+// request's last user message in exactly one word: a script parameter that
+// was recorded with another value ("Cisco-firmware-audit.csv" for
+// "Nokia-firmware-audit.csv"). Matches are sorted so the choice is stable.
+func nearUser(lib *Library, req *Request) []cassetteRef {
+	words := strings.Fields(normalize(req.LastUser))
+	if len(words) < 3 {
+		return nil
+	}
+	texts := []string{}
+	for text := range lib.byUser {
+		other := strings.Fields(text)
+		if len(other) != len(words) {
+			continue
+		}
+		diff := 0
+		for i := range words {
+			if words[i] != other[i] {
+				diff++
+			}
+		}
+		if diff == 1 {
+			texts = append(texts, text)
+		}
+	}
+	sort.Strings(texts)
+	out := []cassetteRef{}
+	for _, text := range texts {
+		out = append(out, lib.byUser[text]...)
 	}
 	return out
 }
